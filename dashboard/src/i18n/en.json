@@ -17,6 +17,7 @@
     "themeToggle": "Toggle theme"
   },
   "nav": {
+    "lab": "Lab collaboration",
     "library": "Literature",
     "workspace": "Workspace",
     "review": "Review",

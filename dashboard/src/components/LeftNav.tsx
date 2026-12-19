@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { App, Button, Dropdown, Input, Modal, Tooltip, Typography } from 'antd';
 import {
   ApiOutlined,
+  ExperimentOutlined,
   BookOutlined,
   FileSearchOutlined,
   FolderOutlined,
@@ -24,6 +25,7 @@ import {
   UsbOutlined,
 } from '@ant-design/icons';
 import { useTranslation } from 'react-i18next';
+import { useLabStore } from '../stores/lab';
 import { useUiStore, type PanelTab } from '../stores/ui';
 import { useSessionsStore, MAIN_SESSION_KEY } from '../stores/sessions';
 import { usePeripheralsStore } from '../stores/peripherals';
@@ -39,7 +41,7 @@ const { Text } = Typography;
 
 
 interface NavItem {
-  key: PanelTab;
+  key: PanelTab | 'lab';
   icon: React.ReactNode;
   labelKey: string;
 }
@@ -56,6 +58,7 @@ const NAV_ITEMS: NavItem[] = [
   { key: 'peripherals', icon: <UsbOutlined />, labelKey: 'nav.peripherals' },
   { key: 'supervisor', icon: <SafetyCertificateOutlined />, labelKey: 'nav.supervisor' },
   { key: 'extensions', icon: <ApiOutlined />, labelKey: 'nav.extensions' },
+  { key: 'lab', icon: <ExperimentOutlined />, labelKey: 'nav.lab' },
   { key: 'settings', icon: <SettingOutlined />, labelKey: 'nav.settings' },
 ];
 
@@ -80,6 +83,7 @@ function getSessionName(session: { key: string; label?: string; derivedTitle?: s
 export default function LeftNav() {
   const { t } = useTranslation();
   const { modal } = App.useApp();
+  const labOpen = useLabStore(s => s.open);
   const collapsed = useUiStore((s) => s.leftNavCollapsed);
   const toggleLeftNav = useUiStore((s) => s.toggleLeftNav);
   const rightPanelTab = useUiStore((s) => s.rightPanelTab);
@@ -103,7 +107,7 @@ export default function LeftNav() {
   const productPolicy = useProductPolicyStore((s) => s.policy);
   const visibleNavItems = useMemo(
     () => productPolicy
-      ? visiblePanelTabs(NAV_ITEMS.map((item) => item.key), productPolicy)
+      ? visiblePanelTabs(NAV_ITEMS.map(item => item.key).filter((key): key is PanelTab => key !== 'lab'), productPolicy)
       : [],
     [productPolicy],
   );
@@ -123,7 +127,13 @@ export default function LeftNav() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const handleNavClick = (tab: PanelTab) => {
+  const handleNavClick = (tab: PanelTab | 'lab') => {
+    if (tab === 'lab') {
+      if (rightPanelOpen) toggleRightPanel();
+      useLabStore.getState().setOpen(true);
+      return;
+    }
+    useLabStore.getState().setOpen(false);
     if (rightPanelTab === tab && rightPanelOpen) {
       toggleRightPanel();
     } else {
@@ -290,7 +300,7 @@ export default function LeftNav() {
           return (
             <div
               key={session.key}
-              onClick={() => { switchSession(session.key); closeSessionDropdown(); }}
+              onClick={() => { useLabStore.getState().setOpen(false); switchSession(session.key); closeSessionDropdown(); }}
               style={{
                 display: 'flex',
                 alignItems: 'center',
@@ -394,7 +404,7 @@ export default function LeftNav() {
               return (
                 <div
                   key={session.key}
-                  onClick={() => { switchSession(session.key); closeSessionDropdown(); }}
+                  onClick={() => { useLabStore.getState().setOpen(false); switchSession(session.key); closeSessionDropdown(); }}
                   style={{
                     display: 'flex',
                     alignItems: 'center',
@@ -435,7 +445,7 @@ export default function LeftNav() {
       {/* Fixed footer: New Session */}
       <div style={{ borderTop: '1px solid var(--border)', padding: '4px 0' }}>
         <div
-          onClick={async () => { closeSessionDropdown(); await createSession(); }}
+          onClick={async () => { useLabStore.getState().setOpen(false); closeSessionDropdown(); await createSession(); }}
           style={{
             display: 'flex',
             alignItems: 'center',
@@ -546,8 +556,9 @@ export default function LeftNav() {
 
       {/* Function rail */}
       <div style={{ flex: 1, padding: '8px 0', display: 'flex', flexDirection: 'column', gap: 2 }}>
-        {NAV_ITEMS.filter((item) => visibleNavItems.includes(item.key)).map((item) => {
-          const isActive = rightPanelTab === item.key && rightPanelOpen;
+        {NAV_ITEMS.filter(item => item.key === 'lab' ? !!productPolicy : visibleNavItems.includes(item.key)).map((item) => {
+          const isActive = item.key === 'lab' ? labOpen :
+            !labOpen && rightPanelTab === item.key && rightPanelOpen;
           const btnStyle: React.CSSProperties = {
             width: '100%',
             display: 'flex',
@@ -588,6 +599,8 @@ export default function LeftNav() {
             <Button
               key={item.key}
               type="text"
+              aria-label={t(item.labelKey)}
+              aria-current={isActive ? 'page' : undefined}
               icon={navIcon}
               onClick={() => handleNavClick(item.key)}
               style={btnStyle}

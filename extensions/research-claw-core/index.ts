@@ -5,8 +5,8 @@
  * for the literature library, task system, and workspace tracking.
  *
  * Registration totals:
- *   - 57 agent tools (17 literature + 11 task + 11 workspace + 7 monitor + 2 ppt + 2 Skill Registry + 4 job + 3 periph)
- *   - 151 WS RPC methods + 3 HTTP routes = 154 interface methods
+ *   - 62 agent tools (5 lab + 17 literature + 11 task + 11 workspace + 7 monitor + 2 ppt + 2 Skill Registry + 4 job + 3 periph)
+ *   - 153 WS RPC methods + 3 HTTP routes = 156 interface methods
  *     (including rc.execution.summary/detail/resolve; POST /rc/upload + GET /rc/download + GET /rc/rtsp-preview = 3 HTTP)
  *   - 16 typed hook handlers (9 hook names; agent_end ×3, after_tool_call ×5)
  *     + 1 legacy agent:bootstrap hook
@@ -96,6 +96,8 @@ import { PaperReviewService } from './src/paper-review/service.js';
 import { registerPaperReviewRpc } from './src/paper-review/rpc.js';
 import { resolveWorkspaceRoot } from './src/workspace/resolve-root.js';
 import { registerProviderRpc } from './src/provider/rpc.js';
+import { LabService } from './src/lab/service.js';
+import { LabTools, labToolNames } from './src/lab/tools.js';
 import { JobService } from './src/jobs/service.js';
 import { createJobTools } from './src/jobs/tools.js';
 import { registerJobRpc } from './src/jobs/rpc.js';
@@ -183,7 +185,7 @@ interface PluginApi {
   };
   resolvePath: (input: string) => string;
   registerTool: (tool: unknown) => void;
-  registerGatewayMethod: (method: string, handler: unknown) => void;
+  registerGatewayMethod: (method: string, handler: unknown, options?: {scope:'operator.admin'}) => void;
   registerHttpRoute: (params: {
     path: string;
     handler: (req: IncomingMessage, res: ServerResponse) => Promise<boolean | void> | boolean | void;
@@ -244,6 +246,8 @@ let _sessionService: InstanceType<typeof SessionMonitoringService> | null = null
 let _memoryService: InstanceType<typeof MemoryService> | null = null;
 let _claudeMemSyncService: ClaudeMemSyncService | null = null;
 let _reviewService: PaperReviewService | null = null;
+const lab = new LabService();
+const labTools = new LabTools(lab);
 let _jobService: JobService | null = null;
 let _periphService: PeriphService | null = null;
 let _promptPresetService: PromptPresetService | null = null;
@@ -1140,6 +1144,7 @@ const RESEARCH_CLAW_AGENT_TOOLS = [
   'ppt_export',
   'skill_search',
   'skill_load',
+  ...labToolNames,
   'job_start',
   'job_checkpoint',
   'job_status',
@@ -1301,6 +1306,7 @@ const plugin: PluginDefinition = {
     const heartbeatService = _heartbeatService!;
     const monitorService = _monitorService!;
     const jobService = _jobService!;
+    for (const tool of labTools.tools()) api.registerTool(tool);
     const wsService = _wsService!;
     const reviewService = _reviewService!;
     const pptService = _pptService!;
@@ -1517,7 +1523,7 @@ const plugin: PluginDefinition = {
           else api.logger.debug?.(outcome.line);
           opts.respond(false, undefined, { code: outcome.code, message: outcome.message });
         }
-      });
+      }, method.startsWith('rc.lab.') ? {scope:'operator.admin'} : undefined);
     };
     registerLiteratureRpc(registerMethod, litService);   // 33 methods
     registerTaskRpc(registerMethod, taskService);         // 10 task + 4 cron = 14 methods
@@ -1526,6 +1532,13 @@ const plugin: PluginDefinition = {
     registerJobRpc(registerMethod, jobService, {
       syncOpenClawSubagents: throttledJobSync,
     });
+    api.registerService({
+      id: 'research-lab',
+      start: ({stateDir}) => lab.start(stateDir),
+      stop: () => lab.stop(),
+    });
+    registerMethod('rc.lab.status', () => lab.status());
+    registerMethod('rc.lab.manage', async params => (await lab.manage(params)) ?? {ok:true});
     registerPaperReviewRpc(registerMethod, reviewService); // 6 methods
     registerPptRpc(registerMethod, pptService);           // 3 methods
     // Use OC's one-shot modelRun path so naming follows the same full model
@@ -2341,6 +2354,7 @@ const plugin: PluginDefinition = {
       _runtimeProbeTimers.set(timerKey, timer);
     };
 
+
     // Hook 1: Inject research context into agent prompt
     //
     // Provides the agent with a snapshot of current state at each turn:
@@ -2348,7 +2362,7 @@ const plugin: PluginDefinition = {
     //   - Overdue tasks (past deadline)
     //   - Upcoming tasks (within deadline warning window)
     //   - Active task overview (todo + in_progress, both agent and user tasks)
-    api.on('before_prompt_build', (event) => {
+    api.on('before_prompt_build', (event, context) => {
       try {
         const stats = litService.getStats();
         const overdue = taskService.overdue();
@@ -2363,6 +2377,8 @@ const plugin: PluginDefinition = {
         });
 
         const lines: string[] = [];
+        const labGuidance = labTools.guidance(context);
+        if (labGuidance) lines.push(labGuidance);
         lines.push(`[Research-Claw] Library: ${stats.total} papers (${stats.by_status['unread'] ?? 0} unread)`);
 
         if (overdue.length > 0) {
@@ -2666,7 +2682,9 @@ const plugin: PluginDefinition = {
       }
     });
 
-    api.on('before_tool_call', (event: unknown) => {
+    api.on('before_tool_call', (event: unknown, context: unknown) => {
+      const labDecision = labTools.before(event, context);
+      if (labDecision) return labDecision;
       const evt = event as { toolName?: string; params?: Record<string, unknown> } | undefined;
       if (!evt) return {};
 
@@ -2829,6 +2847,7 @@ const plugin: PluginDefinition = {
     // but this hook ensures the memory panel has real session-derived data now.
     if (MEMORY_MODULE_ENABLED) {
     api.on('agent_end', (event: unknown, ctx: unknown) => {
+      const labTurn = labTools.end(event,ctx);
       try {
         if (!dbManager?.isOpen() || !_memoryService || !_sessionService) return;
         const memoryService = _memoryService;
@@ -2844,6 +2863,8 @@ const plugin: PluginDefinition = {
         const previousCount = _memoryRecordedMessageCounts.get(memoryKey) ?? 0;
         const newMessages = messages.slice(previousCount);
         _memoryRecordedMessageCounts.set(memoryKey, messages.length);
+        // Advance the cursor without promoting external excerpts to personal memory.
+        if (labTurn) return;
 
         const userTexts: string[] = [];
         const assistantTexts: string[] = [];
@@ -2921,7 +2942,7 @@ const plugin: PluginDefinition = {
           result?: unknown;
           durationMs?: number;
         } | undefined;
-        if (!evt?.toolName) return;
+        if (!evt?.toolName || labToolNames.includes(evt.toolName)) return;
         sessionService.recordToolUse(
           evt.toolName,
           evt.params ?? {},
@@ -2938,6 +2959,7 @@ const plugin: PluginDefinition = {
     // module. It reads OpenClaw's post-run persisted systemPromptReport rather
     // than trusting plugin declarations as evidence of actual mounts.
     api.on('agent_end', (_event: unknown, context: unknown) => {
+      if (!MEMORY_MODULE_ENABLED) labTools.end(_event,context);
       scheduleRuntimeReconciliation(
         context as { sessionKey?: string; agentId?: string } | undefined,
       );
