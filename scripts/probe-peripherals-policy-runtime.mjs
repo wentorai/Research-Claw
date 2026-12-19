@@ -576,12 +576,9 @@ async function runWorker(state) {
     { headers: { authorization: `Bearer ${gatewayToken}` } },
   );
   const hlsBody = await hlsResponse.text();
-  const expectedCoreTools = disabled
-    ? inventory.agentTools.coreTotal - inventory.agentTools.peripherals.length
-    : inventory.agentTools.coreTotal;
-  const expectedCoreRpc = disabled
-    ? inventory.gatewayRpc.coreTotal - inventory.gatewayRpc.peripherals.length
-    : inventory.gatewayRpc.coreTotal;
+  // Since 0.8.2: five lab tools and two lab RPCs.
+  const expectedCoreTools = inventory.agentTools.coreTotal + 5 - (disabled ? inventory.agentTools.peripherals.length : 0);
+  const expectedCoreRpc = inventory.gatewayRpc.coreTotal + 2 - (disabled ? inventory.gatewayRpc.peripherals.length : 0);
   const coreToolNames = toolNames.filter((name) => coreManifest.contracts.tools.includes(name));
   const coreRpcMethods = methods.filter((method) => method.startsWith('rc.'));
 

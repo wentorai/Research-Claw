@@ -73,8 +73,8 @@ describe('0.8.2 all-enabled peripherals runtime inventory baseline', () => {
   ] as const)('keeps the exact tool, RPC, and HTTP inventory for %s', async (_name, policy) => {
     const { tools, rpc, routes, bootstrapHook } = await captureInventory(policy);
 
-    expect(tools).toHaveLength(inventory.agentTools.coreTotal);
-    expect(rpc).toHaveLength(inventory.gatewayRpc.coreTotal);
+    expect(tools).toHaveLength(inventory.agentTools.coreTotal + 5);
+    expect(rpc).toHaveLength(inventory.gatewayRpc.coreTotal + 2);
     expect(routes.sort()).toEqual(inventory.httpRoutes.all);
     expect(inventory.agentTools.peripherals.every((name) => tools.includes(name))).toBe(true);
     expect(inventory.gatewayRpc.peripherals.every((name) => rpc.includes(name))).toBe(true);

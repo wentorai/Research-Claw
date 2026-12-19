@@ -15,10 +15,13 @@
   "dependencies": {
     "@sinclair/typebox": "^0.34.0",
     "better-sqlite3": "^12.6.2",
+    "multicast-dns": "^7.2.5",
+    "selfsigned": "5.5.0",
     "yaml": "2.9.0"
   },
   "devDependencies": {
     "@types/better-sqlite3": "^7.6.0",
+    "@types/multicast-dns": "^7.2.4",
     "@types/node": "^22.0.0",
     "openclaw": "2026.6.1",
     "typescript": "^5.7.0",

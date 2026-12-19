@@ -17,6 +17,7 @@
     "themeToggle": "切换主题"
   },
   "nav": {
+    "lab": "实验室协作",
     "library": "文献库",
     "workspace": "工作区",
     "review": "论文评审",
